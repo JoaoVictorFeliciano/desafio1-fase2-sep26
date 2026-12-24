@@ -3,8 +3,13 @@
 
 # Decisões: 
 
+- **Base local:** reaproveitei o assistente do Bootcamp (`src/assistente_local.py`, TF-IDF + cosseno), mantendo `buscar()`, threshold `0.30`, filtro de `status == vigente` (POL-004 revogada fora do ranking) e saida de 5 campos.
 
+- **Parte 0 - Setup:** usei somente a conta individual do programa (`780601578270`) na regiao `us-east-1`, com perfil `AlunoAdmin`. Criei o bucket `horizonte-tech-sep26-780601578270` com `raw/`, `trusted/`, `refined/` e `controle/` (marcadores de idempotencia), com Block all public access, e a policy minima `desafio-ingestao-policy` para a role `desafio-ingestao-role` (apenas `controle/*` e logs da Lambda), validada com teste de acesso negado em `trusted/teste.txt`.
 
+- **Parte 1 - Ingestao por evento:** configurei `s3:ObjectCreated:*` em `raw/` para disparar `src/lambda_ingestao.py`, que registra nome, tamanho e data/hora no CloudWatch. Garanti idempotencia com marcador por objeto+etag em `controle/` (reenvio nao reprocessa) e corrigi o tratamento do `403 Forbidden` no `HeadObject` no codigo, sem ampliar a policy minima.
+
+- **Parte 2 - Catalogo e consultas:** criei `src/etl_raw_to_trusted.py` para montar `documentos` (7 colunas) e `chunks` (1 linha por secao `##`, com `status` de `metadados.csv`) em Parquet, particionando `chunks` por `status` (`vigente`/`revogada`), e subi os 3 arquivos para `trusted/` pelo console (sem rodar ETL na nuvem). Registrei as tabelas no Glue Data Catalog com o crawler `horizonte-trusted-crawler` (On demand, uma unica execucao) no database `horizonte-trusted`, optando por crawler em vez das DDLs para nao repetir execucoes cobradas. No Athena (`sql/consultas.sql`), executei Q1 (JOIN), Q2 (contagem) e Q3 com e sem `status='vigente'` lendo `texto`, para medir o podamento de `status=revogada/` (7,68 KB vs 7,26 KB) conforme o padrao de consulta do assistente.
 
 
 # Custo estimado:
@@ -19,4 +24,4 @@
 
 - **Parte 1:** Com dicas da IA, implementei a Lambda (evento S3 + idempotencia) e configurei a notificacao no console. Ao investigar o `403 Forbidden` no `HeadObject` (sem `s3:ListBucket`, o S3 devolve 403 em vez de 404 para marcador inexistente), corrigi so o tratamento no codigo, mantendo a policy minima. Confirmei `arquivo_processado` e `arquivo_ja_processado` no CloudWatch; evidencia em `saidas.md`.
 
-
+- **Parte 2:** Com ajuda da IA para me guiar dentro do console AWS e para me dar dicas de como fazer o ETL de raw/ para trusted/, gerei `documentos` (7 colunas) e `chunks` (1 linha por secao, `status` do `metadados.csv`, particionado por `status`) em Parquet e subi os 3 arquivos para `trusted/` no console. Optei pelo crawler do Glue (On demand, uma unica execucao) e conferi `status` como Partition key no Data Catalog. Validei as consultas no Athena: ajustei o nome real do database e, quando Q3a e Q3b mediram o mesmo valor por pushdown do Parquet, revisei a consulta para ler `texto` e medir o podamento de `status=revogada/`. Evidencia em `saidas.md`.

@@ -60,8 +60,99 @@
   - Nota de operacao: o CloudWatch "Ver logs no CloudWatch" abria um fluxo antigo; a linha acima foi localizada com **Pesquisar todos os fluxos** + filtro `arquivo_ja_processado` (últimas 24 h).
 
 
-# Parte 2 - Catálogo e consultas:
 
+## Parte 2 - Catalogo e consultas
+
+- Crawler: `horizonte-trusted-crawler` (AWS Glue; Include path `s3://horizonte-tech-sep26-780601578270/trusted/`; role `AWSGlueServiceRole-horizonte-trusted`; database `horizonte-trusted`; frequencia On demand; executado uma unica vez, status Succeeded; 2 tabelas criadas).
+- Resultados do Athena: `s3://horizonte-tech-sep26-780601578270/athena-results/` (workgroup `primary`, Athena engine version 3).
+- Tabelas (nome/esquema/local, conferidos no Glue Data Catalog):
+  - `"horizonte-trusted".documentos` (doc_id string, titulo string, area_responsavel string, vigencia_inicio string, versao string, status string, arquivo string) — 12 linhas; Parquet/Snappy em `s3://horizonte-tech-sep26-780601578270/trusted/documentos/` (`documentos.parquet`, 5.386 bytes).
+  - `"horizonte-trusted".chunks` (doc_id string, secao string, texto string) + Partition key `status` (string, `Partition (0)`) — 46 linhas (43 `vigente`, 3 `revogada`); Parquet/Snappy em `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=vigente/` (7.612 bytes) e `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=revogada/` (3.208 bytes).
+  - Origem dos Parquet: gerados por `src/etl_raw_to_trusted.py` a partir de `metadados.csv` + `corpus/*.md` (os mesmos arquivos enviados a `raw/` na Parte 1), gravados em `out_trusted/` e subidos via console S3 para `trusted/`. O `status` de `chunks` vem de `metadados.csv` e fica no caminho particionado `status=<valor>/`, nao dentro do arquivo Parquet.
+- Consultas (texto + resultado + dados varridos medidos no console Athena; arquivo `sql/consultas.sql`):
+
+Q1 (JOIN `chunks` x `documentos`, chunks vigentes):
+```sql
+SELECT c.doc_id, d.titulo, d.area_responsavel, c.secao
+FROM "horizonte-trusted".chunks c
+JOIN "horizonte-trusted".documentos d ON c.doc_id = d.doc_id
+WHERE c.status = 'vigente'
+ORDER BY c.doc_id, c.secao
+LIMIT 20;
+```
+Resultado (20 linhas):
+```text
+doc_id  titulo                                      area_responsavel   secao
+FAQ-001 Perguntas Frequentes de Novos Colaboradores Pessoas e Cultura   Como peço reembolso?
+FAQ-001 Perguntas Frequentes de Novos Colaboradores Pessoas e Cultura   Posso trabalhar remoto todos os dias?
+FAQ-001 Perguntas Frequentes de Novos Colaboradores Pessoas e Cultura   Posso usar ferramentas de inteligência artificial no trabalho?
+FAQ-001 Perguntas Frequentes de Novos Colaboradores Pessoas e Cultura   Quando recebo meus acessos?
+FAQ-001 Perguntas Frequentes de Novos Colaboradores Pessoas e Cultura   Quando recebo o vale-refeição?
+FAQ-001 Perguntas Frequentes de Novos Colaboradores Pessoas e Cultura   Quem é o meu buddy?
+POL-001 Política de Onboarding                      Pessoas e Cultura   Objetivo
+POL-001 Política de Onboarding                      Pessoas e Cultura   Primeira semana
+POL-001 Política de Onboarding                      Pessoas e Cultura   Primeiro mês
+POL-002 Política de Férias                          Pessoas e Cultura   Como solicitar
+POL-002 Política de Férias                          Pessoas e Cultura   Direito a férias
+POL-002 Política de Férias                          Pessoas e Cultura   Fracionamento
+POL-002 Política de Férias                          Pessoas e Cultura   Venda de dias
+POL-003 Política de Benefícios                      Pessoas e Cultura   Auxílio para trabalho remoto
+POL-003 Política de Benefícios                      Pessoas e Cultura   Plano de saúde
+POL-003 Política de Benefícios                      Pessoas e Cultura   Vale-refeição
+POL-003 Política de Benefícios                      Pessoas e Cultura   Vale-transporte
+POL-005 Política de Trabalho Híbrido (versão 2)     Pessoas e Cultura   Auxílio para trabalho remoto
+POL-005 Política de Trabalho Híbrido (versão 2)     Pessoas e Cultura   Equipamento
+POL-005 Política de Trabalho Híbrido (versão 2)     Pessoas e Cultura   Regra de trabalho remoto
+```
+Dados varridos: **2,33 KB** (55 linhas de entrada; 20 linhas e 1,89 KB de saida).
+
+Q2 (contagem de chunks por documento e status):
+```sql
+SELECT status, doc_id, COUNT(*) AS qtd_chunks
+FROM "horizonte-trusted".chunks
+GROUP BY status, doc_id
+ORDER BY status, doc_id;
+```
+Resultado (12 linhas):
+```text
+status   doc_id  qtd_chunks
+revogada POL-004  3
+vigente  FAQ-001  6
+vigente  POL-001  3
+vigente  POL-002  4
+vigente  POL-003  4
+vigente  POL-005  3
+vigente  POL-006  4
+vigente  POL-007  4
+vigente  POL-008  4
+vigente  POL-009  4
+vigente  POL-010  3
+vigente  POL-011  4
+```
+Dados varridos: **0,46 KB** (46 linhas de entrada; 12 linhas e 0,39 KB de saida).
+
+Q3 (mesma consulta com e sem filtro de particao, lendo `texto` para tornar a diferenca mensuravel):
+
+Q3a - SEM filtro de particao:
+```sql
+SELECT doc_id, secao, texto
+FROM "horizonte-trusted".chunks;
+```
+Resultado: 46 linhas. Dados varridos: **7,68 KB** (46 linhas de entrada; 46 linhas e 7,68 KB de saida).
+
+Q3b - COM filtro de particao:
+```sql
+SELECT doc_id, secao, texto
+FROM "horizonte-trusted".chunks
+WHERE status = 'vigente';
+```
+Resultado: 43 linhas. Dados varridos: **7,26 KB** (43 linhas de entrada; 43 linhas e 7,26 KB de saida).
+
+- Comparacao Q3a x Q3b: **7,68 KB / 46 linhas** sem filtro contra **7,26 KB / 43 linhas** com `status='vigente'` — **0,42 KB e 3 linhas a menos (5,5% menos dados varridos)**, pois o Athena poda a particao `status=revogada/` (3 chunks da POL-004) antes de ler os arquivos.
+
+- Justificativa da particao por status: o padrao de consulta do assistente (Parte 4) filtra `status='vigente'` (POL-004 revogada fica fora do ranking); particionar `chunks` por `status` permite podar `status=revogada/` nessas consultas, mantendo os chunks revogados disponiveis na `trusted` para rastreio. A diferenca absoluta e pequena porque o corpus tem apenas 46 chunks (~16 KB em 3 arquivos Parquet) e o Athena cobra minimo de 10 MB por consulta; o ganho cresce conforme o volume de documentos aumenta.
+
+- Nota de operacao: o database criado no console ficou `horizonte-trusted` (com hifen); no Athena engine version 3 o nome exige aspas duplas (`"horizonte-trusted"`), enquanto crases geram `Queries of this type are not supported`.
 
 
 # Parte 3 - Qualidade e reconciliação:
