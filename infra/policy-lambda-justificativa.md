@@ -2,7 +2,7 @@
 
 Role assumida pela Lambda de ingestao (evento S3 -> Lambda). A funcao usa apenas os metadados do evento S3 (`bucket`, `key`, `size`, `eTag`, `eventTime`) e grava/verifica um marcador de idempotencia em `controle/` com `head_object` e `put_object`.
 
-Valores aplicados nesta execucao: `<BUCKET>` = `horizonte-tech-sep26-780601578270`, `<REGIAO>` = `us-east-1`, `<ID_CONTA>` = `780601578270`, `<NOME_DA_FUNCAO>` = `desafio-ingestao` (policy pronta em `infra/policy-lambda-ingestao.pronta.json`, role `desafio-ingestao-role`).
+Valores aplicados nesta execucao: `<BUCKET>` = `horizonte-tech-sep26-780601578270`, `<REGIAO>` = `us-east-1`, `<ID_CONTA>` = `780601578270`, `<NOME_DA_FUNCAO>` = `desafio-ingestao`.
 
 | Permissao | Recurso | Por que e necessaria |
 |---|---|---|
