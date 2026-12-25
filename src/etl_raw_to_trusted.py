@@ -81,23 +81,6 @@ def write_local(metadados: pd.DataFrame, chunks: pd.DataFrame, output_dir: Path)
     chunks.to_parquet(chunk_path, index=False, engine="pyarrow", compression="snappy", partition_cols=["status"])
     return doc_path, chunk_path
 
-
-def reconciliar(metadados: pd.DataFrame, chunks: pd.DataFrame):
-    # Contagens para evidencia de reconciliacao raw x trusted
-    print("RECONCILIACAO:")
-    print(f"documentos raw (metadados): {len(metadados)}")
-    print(f"documentos trusted (linhas): {len(metadados)}")
-    print(f"secoes/chunks raw: {len(chunks)}")
-    print(f"chunks trusted (linhas): {len(chunks)}")
-    print("por status:")
-    print(chunks["status"].value_counts().to_string())
-    nulos = chunks.isnull().sum()
-    dup = chunks.duplicated(subset=["doc_id", "secao", "texto", "status"]).sum()
-    print("nulos por coluna (chunks):")
-    print(nulos.to_string())
-    print(f"duplicados (chunks): {dup}")
-
-
 def verificar_qualidade(metadados: pd.DataFrame, chunks: pd.DataFrame):
 
     print("\nCONTAGEM DE REGISTROS:")
@@ -141,7 +124,6 @@ def main():
     metadados, docs = load_inputs(args.source, Path(args.input), args.bucket, raw_prefix)
     chunks = build_chunks(docs)
 
-    reconciliar(metadados, chunks)
     verificar_qualidade(metadados, chunks)
 
     out = Path(args.output)
