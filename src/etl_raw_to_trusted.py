@@ -84,7 +84,7 @@ def write_local(metadados: pd.DataFrame, chunks: pd.DataFrame, output_dir: Path)
 
 def reconciliar(metadados: pd.DataFrame, chunks: pd.DataFrame):
     # Contagens para evidencia de reconciliacao raw x trusted
-    print("=== RECONCILIACAO (contagens) ===")
+    print("RECONCILIACAO:")
     print(f"documentos raw (metadados): {len(metadados)}")
     print(f"documentos trusted (linhas): {len(metadados)}")
     print(f"secoes/chunks raw: {len(chunks)}")
@@ -96,6 +96,36 @@ def reconciliar(metadados: pd.DataFrame, chunks: pd.DataFrame):
     print("nulos por coluna (chunks):")
     print(nulos.to_string())
     print(f"duplicados (chunks): {dup}")
+
+
+def verificar_qualidade(metadados: pd.DataFrame, chunks: pd.DataFrame):
+
+    print("\nCONTAGEM DE REGISTROS:")
+    print(f"documentos (trusted): {len(metadados)}")
+    print(f"chunks (trusted): {len(chunks)}")
+    print("chunks por status:")
+    print(chunks["status"].value_counts().to_string())
+
+    
+    print("\nVALORES NULOS:")
+    print("documentos - nulos por coluna:")
+    print(metadados.isnull().sum().to_string())
+    print("chunks - nulos por coluna:")
+    print(chunks.isnull().sum().to_string())
+
+    # 3) Duplicidade
+    print("\nDUPLICIDADE:")
+    dup_docs = metadados.duplicated(subset=["doc_id"]).sum()
+    dup_chunks = chunks.duplicated(subset=["doc_id", "secao", "texto", "status"]).sum()
+    print(f"documentos duplicados (doc_id): {dup_docs}")
+    print(f"chunks duplicados (doc_id, secao, texto, status): {dup_chunks}")
+
+    # 4) Schema (colunas e tipos)
+    print("\nSCHEMA:")
+    print("documentos:")
+    print(metadados.dtypes.to_string())
+    print("chunks:")
+    print(chunks.dtypes.to_string())
 
 
 def main():
@@ -112,6 +142,7 @@ def main():
     chunks = build_chunks(docs)
 
     reconciliar(metadados, chunks)
+    verificar_qualidade(metadados, chunks)
 
     out = Path(args.output)
     doc_path, chunk_path = write_local(metadados, chunks, out)

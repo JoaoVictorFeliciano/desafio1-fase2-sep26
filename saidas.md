@@ -157,6 +157,43 @@ Resultado: 43 linhas. Dados varridos: **7,26 KB** (43 linhas de entrada; 43 linh
 
 # Parte 3 - Qualidade e reconciliação:
 
+- Verificacao local executada com `src/etl_raw_to_trusted.py` sobre os Parquet gerados (os mesmos arquivos carregados em `trusted/` na Parte 2).
+
+- Verificacao no console AWS (Athena, database `"horizonte-trusted"`; consultas em `sql/qualidade_reconciliacao.sql`).
+
+- 1) Contagem de registros:
+  - documentos raw (metadados.csv): 12
+  - documentos trusted (linhas): 12
+  - secoes/chunks raw (marcadas por `##` nos .md): 46
+  - chunks trusted (linhas): 46
+  - chunks por status: `vigente = 43`, `revogada = 3` (total 46)
+  
+  - Evidencia Athena (console): `qtd_documentos = 12`; `status revogada = 3`, `status vigente = 43`; `qtd_chunks_total = 46`.
+
+- 2) Valores nulos (0 = sem nulos):
+  - documentos (nulos por coluna): `doc_id=0, titulo=0, area_responsavel=0, vigencia_inicio=0, versao=0, status=0, arquivo=0`
+  - chunks (nulos por coluna): `doc_id=0, secao=0, texto=0, status=0`
+  
+  - Evidencia Athena (console): documentos `nulos_doc_id=0, nulos_titulo=0, nulos_area_responsavel=0, nulos_vigencia_inicio=0, nulos_versao=0, nulos_status=0, nulos_arquivo=0`; chunks `nulos_doc_id=0, nulos_secao=0, nulos_texto=0, nulos_status=0`.
+
+- 3) Duplicidade:
+  - documentos duplicados (chave `doc_id`): 0
+  - chunks duplicados (chave `doc_id, secao, texto, status`): 0
+  
+  - Evidencia Athena (console): consultas 3a e 3b retornaram 0 linhas (sem duplicados).
+
+- 4) Schema (colunas e tipos):
+  - documentos: `doc_id (string), titulo (string), area_responsavel (string), vigencia_inicio (string), versao (string), status (string), arquivo (string)` (sem particao).
+  - chunks: `doc_id (string), secao (string), texto (string), status (string, Partition (0) / coluna de particao)`.
+ 
+
+- 5) Reconciliacao raw x trusted (origem: 12 documentos e 46 secoes):
+  | Origem (raw) | Qtd | Destino (trusted) | Qtd | Diferenca | Explicacao |
+  |---|---:|---|---:|---:|---|
+  | documentos (`metadados.csv`) | 12 | `trusted/documentos/` (Parquet / tabela `"horizonte-trusted".documentos`) | 12 | 0 | 1 linha por documento, sem filtro nem deduplicacao aplicada. |
+  | secoes (marcadas por `##` nos `.md`) | 46 | `trusted/chunks/` (Parquet / tabela `"horizonte-trusted".chunks`) | 46 | 0 | 1 chunk por secao `##`; as 3 secoes da POL-004 (revogada) foram mantidas para rastreio e segregadas pela particao `status=revogada/` (43 vigentes + 3 revogadas = 46). |
+
+- Falha/tratamento: nenhuma falha detectada nas 4 verificacoes (contagens batem, 0 nulos, 0 duplicados, schema conforme esperado), tanto na verificacao local quanto na conferencia no Athena/console AWS. Nenhum tratamento corretivo foi necessario.
 
 
 # Parte 4 - Assistente no Bedrock:
