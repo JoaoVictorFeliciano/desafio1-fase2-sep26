@@ -187,6 +187,192 @@ Resultado: 43 linhas. Dados varridos: **7,26 KB** (43 linhas de entrada; 43 linh
 
 # Parte 4 - Assistente no Bedrock:
 
+- Fonte dos dados: `s3://horizonte-tech-sep26-780601578270/raw/` (`corpus/`, `metadados.csv` e `perguntas_gabarito.csv`), lidos diretamente do S3 pelo script.
+
+- Modelo Bedrock: **Claude Haiku 4.5** — ID do catalogo `anthropic.claude-haiku-4-5-20251001-v1:0`, invocado via perfil de inferencia US `us.anthropic.claude-haiku-4-5-20251001-v1:0` (obrigatorio no `bedrock-runtime` em `us-east-1`), region `us-east-1`. Precos on-demand: US$ 1,10/1M tokens de entrada e US$ 5,50/1M tokens de saida.
+  - O Claude Haiku 5.5 (`anthropic.claude-haiku-5-5`) foi testado primeiro e retornou `AccessDeniedException: anthropic.claude-haiku-5-5 is not available for this account`; o 4.5 esta liberado na conta (confirmado apos envio unico do formulario Anthropic de caso de uso via `aws bedrock put-use-case-for-model-access`).
+  - Execucao: CloudShell (sessao autenticada da conta do programa, sem chaves de acesso permanentes), com `BUCKET_NAME`, `RAW_PREFIX=raw/` e `AWS_REGION=us-east-1`; stdout em `saida_gerada.txt` (5 campos por pergunta) e `METRICA ...` em `metricas.txt` (stderr).
+
+- Saida P01-P10 versão extrativa:
+
+P01
+PERGUNTA: Com quantos dias de antecedência devo solicitar minhas férias?
+RESPOSTA: A solicitação é feita no portal de Pessoas e Cultura com antecedência mínima de 30 dias em relação ao início das férias. O gestor direto aprova ou recusa em até 5 dias úteis.
+FONTE: POL-002 | Política de Férias | Secao: Como solicitar
+SCORE: 0.41
+STATUS: encontrado
+
+P02
+PERGUNTA: Quantos dias por semana posso trabalhar de forma remota?
+RESPOSTA: O colaborador pode trabalhar de forma remota em até 3 dias por semana. Os dias presenciais obrigatórios são terça-feira e quinta-feira.
+FONTE: POL-005 | Política de Trabalho Híbrido (versão 2) | Secao: Regra de trabalho remoto
+SCORE: 0.53
+STATUS: encontrado
+
+P03
+PERGUNTA: Qual é o valor do vale-refeição por dia?
+RESPOSTA: O valor do vale-refeição é de 40 reais por dia útil trabalhado. O crédito é feito no primeiro dia útil de cada mês.
+FONTE: POL-003 | Política de Benefícios | Secao: Vale-refeição
+SCORE: 0.56
+STATUS: encontrado
+
+P04
+PERGUNTA: Qual é o prazo para enviar uma nota fiscal de reembolso?
+RESPOSTA: A nota fiscal deve ser enviada no portal Financeiro em até 15 dias corridos após a data da despesa. Notas enviadas fora do prazo não são reembolsadas.
+FONTE: POL-006 | Política de Reembolso de Despesas | Secao: Prazo para envio
+SCORE: 0.31
+STATUS: encontrado
+
+P05
+PERGUNTA: Qual é o tamanho mínimo da senha corporativa?
+RESPOSTA: As senhas devem ter no mínimo 12 caracteres, com letras, números e símbolos. A troca de senha é obrigatória a cada 180 dias.
+FONTE: POL-009 | Política de Segurança da Informação | Secao: Senhas
+SCORE: 0.33
+STATUS: encontrado
+
+P06
+PERGUNTA: Em quais meses acontece a avaliação de desempenho?
+RESPOSTA: A avaliação de desempenho ocorre duas vezes por ano, nos meses de junho e dezembro.
+FONTE: POL-007 | Política de Avaliação de Desempenho | Secao: Ciclo
+SCORE: 0.50
+STATUS: encontrado
+
+P07
+PERGUNTA: Em quantos dias devo devolver o notebook após o desligamento?
+RESPOSTA: O colaborador deve devolver notebook, monitor, cadeira e crachá em até 5 dias úteis após o último dia de trabalho. A devolução é agendada com o time de TI.
+FONTE: POL-008 | Política de Desligamento | Secao: Devolução de equipamentos
+SCORE: 0.39
+STATUS: encontrado
+
+P08
+PERGUNTA: Posso colocar dados de clientes em uma ferramenta de inteligência artificial externa?
+RESPOSTA: É proibido inserir dados de clientes, dados pessoais ou código-fonte proprietário em ferramentas de inteligência artificial externas sem aprovação prévia da área de Segurança da Informação. O pedido de aprovação é feito por chamado no portal de TI.
+FONTE: POL-009 | Política de Segurança da Informação | Secao: Uso de ferramentas de inteligência artificial externas
+SCORE: 0.47
+STATUS: encontrado
+
+P09
+PERGUNTA: Qual é o orçamento anual de treinamento por colaborador?
+RESPOSTA: Cada colaborador tem um orçamento anual de 2000 reais para treinamentos. O saldo não utilizado não é transferido para o ano seguinte.
+FONTE: POL-010 | Política de Treinamento e Desenvolvimento | Secao: Orçamento
+SCORE: 0.32
+STATUS: encontrado
+
+P10
+PERGUNTA: Qual é a política de estacionamento da empresa?
+RESPOSTA: Nao encontrei essa informacao nas politicas vigentes.
+FONTE: nenhuma
+SCORE: 0.27
+STATUS: nao_encontrado
+
+
+- Saida P01-P10 versão gerada:
+
+P01
+PERGUNTA: Com quantos dias de antecedência devo solicitar minhas férias?
+RESPOSTA: Com antecedência mínima de **30 dias** em relação ao início das férias.
+FONTE: POL-002 | Política de Férias | Secao: Como solicitar
+SCORE: 0.41
+STATUS: encontrado
+
+P02
+PERGUNTA: Quantos dias por semana posso trabalhar de forma remota?
+RESPOSTA: Você pode trabalhar de forma remota em até 3 dias por semana.
+FONTE: POL-005 | Política de Trabalho Híbrido (versão 2) | Secao: Regra de trabalho remoto
+SCORE: 0.53
+STATUS: encontrado
+
+P03
+PERGUNTA: Qual é o valor do vale-refeição por dia?
+RESPOSTA: O valor do vale-refeição é de **40 reais por dia útil trabalhado**.
+FONTE: POL-003 | Política de Benefícios | Secao: Vale-refeição
+SCORE: 0.56
+STATUS: encontrado
+
+P04
+PERGUNTA: Qual é o prazo para enviar uma nota fiscal de reembolso?
+RESPOSTA: O prazo para enviar uma nota fiscal de reembolso é de **até 15 dias corridos após a data da despesa**. Notas enviadas fora desse prazo não são reembolsadas.
+FONTE: POL-006 | Política de Reembolso de Despesas | Secao: Prazo para envio
+SCORE: 0.31
+STATUS: encontrado
+
+P05
+PERGUNTA: Qual é o tamanho mínimo da senha corporativa?
+RESPOSTA: O tamanho mínimo da senha corporativa é **12 caracteres**.
+FONTE: POL-009 | Política de Segurança da Informação | Secao: Senhas
+SCORE: 0.33
+STATUS: encontrado
+
+P06
+PERGUNTA: Em quais meses acontece a avaliação de desempenho?
+RESPOSTA: A avaliação de desempenho acontece nos meses de **junho e dezembro**.
+FONTE: POL-007 | Política de Avaliação de Desempenho | Secao: Ciclo
+SCORE: 0.50
+STATUS: encontrado
+
+P07
+PERGUNTA: Em quantos dias devo devolver o notebook após o desligamento?
+RESPOSTA: De acordo com o trecho fornecido, você deve devolver o notebook em até **5 dias úteis** após o último dia de trabalho.
+FONTE: POL-008 | Política de Desligamento | Secao: Devolução de equipamentos
+SCORE: 0.39
+STATUS: encontrado
+
+P08
+PERGUNTA: Posso colocar dados de clientes em uma ferramenta de inteligência artificial externa?
+RESPOSTA: Não, é proibido inserir dados de clientes em ferramentas de inteligência artificial externas sem aprovação prévia da área de Segurança da Informação.
+Se necessário, você deve solicitar aprovação através de um chamado no portal de TI.
+FONTE: POL-009 | Política de Segurança da Informação | Secao: Uso de ferramentas de inteligência artificial externas
+SCORE: 0.47
+STATUS: encontrado
+
+P09
+PERGUNTA: Qual é o orçamento anual de treinamento por colaborador?
+RESPOSTA: O orçamento anual de treinamento por colaborador é de **2000 reais**.
+FONTE: POL-010 | Política de Treinamento e Desenvolvimento | Secao: Orçamento
+SCORE: 0.32
+STATUS: encontrado
+
+P10
+PERGUNTA: Qual é a política de estacionamento da empresa?
+RESPOSTA: Nao encontrei essa informacao nas politicas vigentes.
+FONTE: nenhuma
+SCORE: 0.27
+STATUS: nao_encontrado
+
+- Metricas de `metricas.txt` (stderr, modelo `us.anthropic.claude-haiku-4-5-20251001-v1:0`, US$ 1,10/1M entrada e US$ 5,50/1M saida):
+
+  | P | chamou_modelo | latencia (s) | tokens in | tokens out | custo (USD) |
+  |---|---|---:|---:|---:|---:|
+  | P01 | True | 0.586 | 159 | 26 | 0.00031790 |
+  | P02 | True | 0.512 | 141 | 22 | 0.00027610 |
+  | P03 | True | 0.513 | 139 | 26 | 0.00029590 |
+  | P04 | True | 0.592 | 148 | 54 | 0.00045980 |
+  | P05 | True | 0.437 | 143 | 21 | 0.00027280 |
+  | P06 | True | 0.486 | 127 | 23 | 0.00026620 |
+  | P07 | True | 0.548 | 148 | 36 | 0.00036080 |
+  | P08 | True | 0.702 | 174 | 67 | 0.00055990 |
+  | P09 | True | 0.479 | 141 | 25 | 0.00029260 |
+  | P10 | False | 0.000 | 0 | 0 | 0.00000000 |
+  | **Total** | 9 chamadas | 4.855 | 1320 | 300 | **0.003102** |
+
+- Comparativo por pergunta (extrativa = trecho integral recuperado; gerada = resposta do Bedrock a partir do mesmo trecho; `FONTE`/`SCORE`/`STATUS` identicos nas duas versoes):
+
+  | P | status extrativa | score extrativa | status gerada | fiel ao trecho-fonte? | latencia (s) | tokens in/out | custo (USD) | obs |
+  |---|---|---:|---|---|---:|---|---:|---|
+  | P01 | encontrado | 0.41 | encontrado | Sim | 0.586 | 159/26 | 0.00031790 | Sintetiza "30 dias"; omite portal/gestor (detalhes secundarios do trecho). |
+  | P02 | encontrado | 0.53 | encontrado | Sim | 0.512 | 141/22 | 0.00027610 | Mantem "ate 3 dias por semana"; omite dias presenciais obrigatorios. |
+  | P03 | encontrado | 0.56 | encontrado | Sim | 0.513 | 139/26 | 0.00029590 | Mantem "40 reais por dia util trabalhado"; omite data de credito. |
+  | P04 | encontrado | 0.31 | encontrado | Sim | 0.592 | 148/54 | 0.00045980 | Mantem "ate 15 dias corridos apos a data da despesa" e a consequencia; omite portal Financeiro. Maior custo por ter complementado a negacao. |
+  | P05 | encontrado | 0.33 | encontrado | Sim | 0.437 | 143/21 | 0.00027280 | Mantem "12 caracteres"; omite composicao e troca a cada 180 dias. |
+  | P06 | encontrado | 0.50 | encontrado | Sim | 0.486 | 127/23 | 0.00026620 | Mantem "junho e dezembro"; omite "duas vezes por ano". |
+  | P07 | encontrado | 0.39 | encontrado | Sim | 0.548 | 148/36 | 0.00036080 | Mantem "5 dias uteis apos o ultimo dia de trabalho"; introducao "De acordo com o trecho fornecido" e omite os demais itens/devolucao agendada. |
+  | P08 | encontrado | 0.47 | encontrado | Sim | 0.702 | 174/67 | 0.00055990 | Mantem proibicao e aprovacao previa da Seguranca da Informacao; omite "dados pessoais/codigo-fonte". Maior latencia e custo (67 tokens de saida). |
+  | P09 | encontrado | 0.32 | encontrado | Sim | 0.479 | 141/25 | 0.00029260 | Mantem "2000 reais"; omite saldo nao transferivel. |
+  | P10 | nao_encontrado | 0.27 | nao_encontrado | Sim (sem geracao) | 0.000 | 0/0 | 0.00000000 | Score 0.27 < 0.30: `chamou_modelo=False`, sem chamada ao Bedrock; mesma mensagem `nao_encontrado` e `FONTE: nenhuma` da versao extrativa. |
+
+  - Resumo comparativo: nas 9 perguntas com chamada, latencia media 0.539 s (total 4.855 s), 1320 tokens de entrada + 300 de saida, custo total US$ 0.003102 (~0,31 centavo de dolar). A versao gerada e mais objetiva (respostas curtas), mas omite detalhes secundarios presentes na versao extrativa; nenhuma resposta inventou informacao fora do trecho recuperado e todas as fontes/scores/status foram preservados.
+
+- Confirmacao P10: `STATUS=nao_encontrado`, `FONTE: nenhuma`, `SCORE: 0.27` (< `SIMILARIDADE_MINIMA = 0.30`) na versao gerada, com `METRICA P10 chamou_modelo=False latencia_s=0.000 tokens_in=0 tokens_out=0 custo_usd=0.00000000` — confirmado: **nao chamou o modelo** e manteve a mesma mensagem da versao extrativa (`Nao encontrei essa informacao nas politicas vigentes.`).
 
 
 # Parte 5 - Custo e operação:
