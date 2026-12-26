@@ -68,8 +68,12 @@
 - Tabelas (nome/esquema/local, conferidos no Glue Data Catalog):
   - `"horizonte-trusted".documentos` (doc_id string, titulo string, area_responsavel string, vigencia_inicio string, versao string, status string, arquivo string) — 12 linhas; Parquet/Snappy em `s3://horizonte-tech-sep26-780601578270/trusted/documentos/` (`documentos.parquet`, 5.386 bytes).
   - `"horizonte-trusted".chunks` (doc_id string, secao string, texto string) + Partition key `status` (string, `Partition (0)`) — 46 linhas (43 `vigente`, 3 `revogada`); Parquet/Snappy em `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=vigente/` (7.612 bytes) e `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=revogada/` (3.208 bytes).
-  - Origem dos Parquet: gerados por `src/etl_raw_to_trusted.py` a partir de `metadados.csv` + `corpus/*.md` (os mesmos arquivos enviados a `raw/` na Parte 1), gravados em `out_trusted/` e subidos via console S3 para `trusted/`. O `status` de `chunks` vem de `metadados.csv` e fica no caminho particionado `status=<valor>/`, nao dentro do arquivo Parquet.
-- Consultas (texto + resultado + dados varridos medidos no console Athena; arquivo `sql/consultas.sql`):
+  - Origem dos Parquet (ETL na nuvem): gerados por `src/etl_raw_to_trusted.py` a partir de `metadados.csv` + `corpus/*.md` lidos de `s3://horizonte-tech-sep26-780601578270/raw/` e gravados em `trusted/` no S3 pela Lambda `desafio-etl-trusted` (handler `etl_raw_to_trusted.handler`, role `desafio-etl-role`, policy `desafio-etl-trusted-policy`, layer `AWSSDKPandas-Python312`, 512 MB, 120 s, variaveis `BUCKET_NAME/RAW_PREFIX/TRUSTED_PREFIX`). O `status` de `chunks` vem de `metadados.csv` e fica no caminho particionado `status=<valor>/`, nao dentro do arquivo Parquet.
+- Execucao do ETL (Lambda, console > Test, evento `{}` / `test_etl`, 2026-12-25T23:38:28Z, RequestId `b964f9f3-510d-44a3-86bc-d88a5a3b00a2`, Succeeded):
+  - Retorno: `status=ok`, `documentos=12`, `chunks=46`, `chunks_vigente=43`, `chunks_revogada=3`.
+  - Objetos gravados: `s3://horizonte-tech-sep26-780601578270/trusted/documentos/documentos.parquet`, `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=revogada/7d443c6aff3548a19420b442f92dca7e-0.parquet`, `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=vigente/7d443c6aff3548a19420b442f92dca7e-0.parquet`.
+  - Log (CloudWatch `/aws/lambda/desafio-etl-trusted`): `etl_inicio bucket=horizonte-tech-sep26-780601578270 raw_prefix=raw/ trusted_prefix=trusted/` ... `etl_fim {"status": "ok", "documentos": 12, "chunks": 46, "chunks_vigente": 43, "chunks_revogada": 3, ...}`.
+- Consultas (texto + resultado + dados varridos medidos no console Athena; arquivo `sql/003_consultas.sql`):
 
 Q1 (JOIN `chunks` x `documentos`, chunks vigentes):
 ```sql
@@ -149,39 +153,28 @@ WHERE status = 'vigente';
 Resultado: 43 linhas. Dados varridos: **7,26 KB** (43 linhas de entrada; 43 linhas e 7,26 KB de saida).
 
 - Comparacao Q3a x Q3b: **7,68 KB / 46 linhas** sem filtro contra **7,26 KB / 43 linhas** com `status='vigente'` — **0,42 KB e 3 linhas a menos (5,5% menos dados varridos)**, pois o Athena poda a particao `status=revogada/` (3 chunks da POL-004) antes de ler os arquivos.
-
 - Justificativa da particao por status: o padrao de consulta do assistente (Parte 4) filtra `status='vigente'` (POL-004 revogada fica fora do ranking); particionar `chunks` por `status` permite podar `status=revogada/` nessas consultas, mantendo os chunks revogados disponiveis na `trusted` para rastreio. A diferenca absoluta e pequena porque o corpus tem apenas 46 chunks (~16 KB em 3 arquivos Parquet) e o Athena cobra minimo de 10 MB por consulta; o ganho cresce conforme o volume de documentos aumenta.
-
 - Nota de operacao: o database criado no console ficou `horizonte-trusted` (com hifen); no Athena engine version 3 o nome exige aspas duplas (`"horizonte-trusted"`), enquanto crases geram `Queries of this type are not supported`.
 
 
 # Parte 3 - Qualidade e reconciliação:
 
-- Verificacao local executada com `src/etl_raw_to_trusted.py` (`--source local`) sobre `metadados.csv` + `corpus/*.md` e sobre os Parquet gerados (os mesmos arquivos carregados em `trusted/` na Parte 2).
+- Verificacao no console AWS (Athena, database `"horizonte-trusted"`; consultas em `sql/qualidade_reconciliacao.sql`).
 
-- Verificacao no console AWS (Athena, us-east-1, workgroup `primary`, database `"horizonte-trusted"`; consultas em `sql/qualidade_reconciliacao.sql`).
+  - Contagem de registros:
+  - Evidencia Athena (console): `# qtd_documentos = 12`; `# status revogada = 3`, `status vigente = 43`; `# qtd_chunks_total = 46`.
 
-- 1) Contagem de registros:
-  - documentos raw (metadados.csv): 12
-  - documentos trusted (linhas): 12
-  - secoes/chunks raw (marcadas por `##` nos .md): 46
-  - chunks trusted (linhas): 46
-  - chunks por status: `vigente = 43`, `revogada = 3` (total 46)
-  - Evidencia Athena (console): `qtd_documentos = 12`; `status revogada = 3`, `status vigente = 43`; `qtd_chunks_total = 46`.
+  - Valores nulos:
+  - Evidencia Athena (console): documentos `# nulos_doc_id=0, nulos_titulo=0, nulos_area_responsavel=0, nulos_vigencia_inicio=0, nulos_versao=0, nulos_status=0, nulos_arquivo=0`; chunks `# nulos_doc_id=0, nulos_secao=0, nulos_texto=0, nulos_status=0`.
 
-- 2) Valores nulos (0 = sem nulos):
-  - documentos (nulos por coluna): `doc_id=0, titulo=0, area_responsavel=0, vigencia_inicio=0, versao=0, status=0, arquivo=0`
-  - chunks (nulos por coluna): `doc_id=0, secao=0, texto=0, status=0`
-  - Evidencia Athena (console): documentos `nulos_doc_id=0, nulos_titulo=0, nulos_area_responsavel=0, nulos_vigencia_inicio=0, nulos_versao=0, nulos_status=0, nulos_arquivo=0`; chunks `nulos_doc_id=0, nulos_secao=0, nulos_texto=0, nulos_status=0`.
+  - Duplicidade:
+  - Evidencia Athena (console): 
+  3a (Documentos duplicados por doc_id): `#	doc_id	qtd = 0`
+  3b (Chunks duplicados pela chave logica (doc_id, secao, texto, status)): `#	doc_id	secao	status	qtd = 0`.
 
-- 3) Duplicidade:
-  - documentos duplicados (chave `doc_id`): 0
-  - chunks duplicados (chave `doc_id, secao, texto, status`): 0
-  - Evidencia Athena (console): consultas 3a e 3b retornaram 0 linhas (sem duplicados).
-
-- 4) Schema (colunas e tipos):
-  - documentos: `doc_id (string), titulo (string), area_responsavel (string), vigencia_inicio (string), versao (string), status (string), arquivo (string)` (sem particao).
-  - chunks: `doc_id (string), secao (string), texto (string), status (string, Partition (0) / coluna de particao)`.
+  - Schema (colunas e tipos):
+  - 4a documentos: `# doc_id (string), titulo (string), area_responsavel (string), vigencia_inicio (string), versao (string), status (string), arquivo (string)` (sem particao).
+  - 4b chunks: `# doc_id (string), secao (string), texto (string), status (string, Partition (0))`.
 
 - 5) Reconciliacao raw x trusted (origem: 12 documentos e 46 secoes):
 

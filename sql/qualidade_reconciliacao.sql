@@ -51,3 +51,9 @@ SELECT doc_id, secao, status, COUNT(*) AS qtd
 FROM "horizonte-trusted".chunks
 GROUP BY doc_id, secao, texto, status
 HAVING COUNT(*) > 1;
+
+--4a. Schema de documentos.
+DESCRIBE "horizonte-trusted".documentos;
+
+--4b. Schema de chunks.
+DESCRIBE "horizonte-trusted".chunks; 
