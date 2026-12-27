@@ -73,7 +73,7 @@
   - Retorno: `status=ok`, `documentos=12`, `chunks=46`, `chunks_vigente=43`, `chunks_revogada=3`.
   - Objetos gravados: `s3://horizonte-tech-sep26-780601578270/trusted/documentos/documentos.parquet`, `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=revogada/7d443c6aff3548a19420b442f92dca7e-0.parquet`, `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=vigente/7d443c6aff3548a19420b442f92dca7e-0.parquet`.
   - Log (CloudWatch `/aws/lambda/desafio-etl-trusted`): `etl_inicio bucket=horizonte-tech-sep26-780601578270 raw_prefix=raw/ trusted_prefix=trusted/` ... `etl_fim {"status": "ok", "documentos": 12, "chunks": 46, "chunks_vigente": 43, "chunks_revogada": 3, ...}`.
-- Consultas (texto + resultado + dados varridos medidos no console Athena; arquivo `sql/003_consultas.sql`):
+- Consultas (texto + resultado + dados varridos medidos no console Athena; arquivo `sql/consultas.sql`):
 
 Q1 (JOIN `chunks` x `documentos`, chunks vigentes):
 ```sql
@@ -377,6 +377,47 @@ STATUS: nao_encontrado
 
 # Parte 5 - Custo e operação:
 
+- Premissas + valor (Pricing Calculator): estimativa `estimativa-de-custos` na conta `780601578270`, `US East (N. Virginia)`, `Antes das taxas de desconto`, 27/12/2026, grupo `desafio-1-sep26`, **9 linhas** de uso: **US$ 0,00** exibidos no resumo (soma das fracoes ~ US$ 0,0012/mes). Premissas de **uso real**:
 
+| Servico | Premissa | Linhas / custo parcial |
+|---|---|---|
+| S3 Standard | `0,001 GB-Mo` (menor valor aceito; ~60 KB reais), `50 GET`, `50 PUT`, auxiliar `dados ja armazenados`; S3 Select desmarcado | 3 linhas ~ US$ 0,00029 |
+| Lambda `desafio-ingestao` | arm64, `128 MB`, `15` invocacoes, `1000 ms` -> `1,875 GB-s` + `15 Requests` | 2 linhas ~ US$ 0,00003 |
+| Lambda `desafio-etl-trusted` | x86_64, `512 MB`, `2` invocacoes, `5000 ms` -> `5 GB-s` + `2 Requests` (sem `/tmp` extra) | 2 linhas ~ US$ 0,00008 |
+| Athena | `16 consultas / 30 dias = 0,53/dia` x `0,01 GB` (minimo de 10 MB por consulta) = `0,00016 TB` | 1 linha ~ US$ 0,00080 |
+| CloudWatch Logs | `0,00003 GB` ingeridos (29,57 KB: 25,64 + 2,81 + 1,12 KB), `0 GB` entregue, `Store Logs: Yes` -> `0,0000045 GB-Mo` | 1 linha ~ US$ 0,00002 |
 
+  - **Itens calculados a parte nas premissas** (o formulario do calculator nao permitiu representa-los sem exagerar o uso):
+    - **AWS Glue** (`horizonte-trusted-crawler`): 1 execucao *On demand*, 1 DPU; rodou em segundos, mas a AWS cobra **minimo de 10 min** (`0,1667 DPU-h`). O campo `Duration for each crawler †` (em `hr`) **nao aceitou o decimal `0,17`/`0,1667`**, e `1 hr` seria 60 min (6x o faturado), entao o valor foi calculado manualmente: `0,1667 x US$ 0,44/DPU-h ~` **US$ 0,0733/mes**.
+    - **Amazon Bedrock** (`us.anthropic.claude-haiku-4-5-20251001-v1:0`): o painel so oferece taxas recorrentes (`requests/minute x hours/day`, multiplicadas por 30 dias), sem campo para 9 chamadas pontuais; **custo medido** em `metricas.txt`: `1320 in x US$ 1,10/1M + 300 out x US$ 5,50/1M =` **US$ 0,003102/mes**.
 
+  - **Total estimado: ~ US$ 0,0777/mes** (US$ 0,0012 do calculator + US$ 0,0733 Glue + US$ 0,003102 Bedrock), sem recursos *always-on*, abaixo do teto de US$ 5/Fellow (PDF) e US$ 10 (`src/acesso.txt`).
+
+- Localizacao dos logs (conferida no console AWS, regiao `us-east-1`, conta `780601578270`):
+
+  - **Lambda de ingestao (`desafio-ingestao`):** CloudWatch Logs > Grupos de log > `/aws/lambda/desafio-ingestao` (ARN `arn:aws:logs:us-east-1:780601578270:log-group:/aws/lambda/desafio-ingestao:*`; 7 streams; 25,64 KB; retencao `Nunca expirar`). Registra `arquivo_processado`, `arquivo_ja_processado` e o `erro_ao_verificar_marcador`.
+
+  - **Lambda de ETL (`desafio-etl-trusted`):** CloudWatch Logs > Grupos de log > `/aws/lambda/desafio-etl-trusted` (ARN `arn:aws:logs:us-east-1:780601578270:log-group:/aws/lambda/desafio-etl-trusted:*`; 2 streams; 2,81 KB; retencao `Nunca expirar`). Registra `etl_inicio` e `etl_fim` (`documentos=12`, `chunks=46`, RequestId `b964f9f3-510d-44a3-86bc-d88a5a3b00a2`; Parte 2).
+
+  - **Glue crawler (`horizonte-trusted-crawler`):** CloudWatch Logs > Grupos de log > `/aws-glue/crawlers` (ARN `arn:aws:logs:us-east-1:780601578270:log-group:/aws-glue/crawlers:*`; 1 stream de log `horizonte-trusted-crawler`; 1,12 KB; ultimo evento em 2026-12-24 13:31:06 UTC; retencao `Nunca expirar`).
+
+  - **Athena:** Query editor > **Consultas recentes** (16 consultas concluidas, workgroup `primary`, Athena engine version 3), incluindo Q1/Q2/Q3a/Q3b e as verificacoes das Partes 2 e 3; arquivos de resultado em `s3://horizonte-tech-sep26-780601578270/athena-results/` (subpastas `consulta-sem-filtro-de-particao/`, `consulta-com-filtro-de-particao/` e `Unsaved/`).
+  
+  - **Bedrock:** sem *invocation logging* habilitado na conta; o registro de execucao das chamadas (latencia, tokens, custo e ID do modelo) esta em `metricas.txt` (linhas `METRICA ...` gravadas no `stderr`) e as respostas das 10 perguntas em `saida_gerada.txt` (`stdout`), produzidos ao executar `python3 assistente_bedrock.py` no **CloudShell** (sessao autenticada da conta do programa, `us-east-1`, lendo `corpus/`, `metadados.csv` e `perguntas_gabarito.csv` do S3). Ambos estao transcritos em `saidas.md` > Parte 4.
+
+  - Conteudo literal de `metricas.txt` (stderr da execucao no CloudShell):
+
+```text
+METRICA P01 chamou_modelo=True latencia_s=0.586 tokens_in=159 tokens_out=26 custo_usd=0.00031790 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P02 chamou_modelo=True latencia_s=0.512 tokens_in=141 tokens_out=22 custo_usd=0.00027610 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P03 chamou_modelo=True latencia_s=0.513 tokens_in=139 tokens_out=26 custo_usd=0.00029590 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P04 chamou_modelo=True latencia_s=0.592 tokens_in=148 tokens_out=54 custo_usd=0.00045980 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P05 chamou_modelo=True latencia_s=0.437 tokens_in=143 tokens_out=21 custo_usd=0.00027280 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P06 chamou_modelo=True latencia_s=0.486 tokens_in=127 tokens_out=23 custo_usd=0.00026620 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P07 chamou_modelo=True latencia_s=0.548 tokens_in=148 tokens_out=36 custo_usd=0.00036080 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P08 chamou_modelo=True latencia_s=0.702 tokens_in=174 tokens_out=67 custo_usd=0.00055990 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P09 chamou_modelo=True latencia_s=0.479 tokens_in=141 tokens_out=25 custo_usd=0.00029260 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+METRICA P10 chamou_modelo=False latencia_s=0.000 tokens_in=0 tokens_out=0 custo_usd=0.00000000 modelo=us.anthropic.claude-haiku-4-5-20251001-v1:0
+```
+
+- Recursos removidos ao final: **nenhum recurso AWS removido**. Nao foram criados recursos *always-on* (sem EC2, RDS, EKS, ELB, CloudFront, dominio ou outros com cobranca ociosa), portanto nao havia nada que precisasse ser desligado para conter custo. Todos os recursos existentes sao cobrados apenas por uso e foram mantidos como evidencia verificavel das Partes 0-4: bucket `horizonte-tech-sep26-780601578270` (`raw/`, `trusted/`, `controle/`, `athena-results/`), Lambdas `desafio-ingestao` e `desafio-etl-trusted` com suas roles/policies e grupos de log, notificacao S3 `raw/` -> Lambda, Glue crawler `horizonte-trusted-crawler` e catalogo `horizonte-trusted`, historico/resultados do Athena, budget e acesso ao modelo `us.anthropic.claude-haiku-4-5-20251001-v1:0` no Bedrock.
