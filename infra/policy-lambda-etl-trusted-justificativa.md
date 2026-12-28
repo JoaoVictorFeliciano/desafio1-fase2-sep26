@@ -15,6 +15,7 @@ Valores aplicados: `<BUCKET>` = `horizonte-tech-sep26-780601578270`, `<REGIAO>` 
 | `logs:PutLogEvents` | log-group da funcao ETL | Registrar inicio/fim e resumo do ETL (`etl_inicio` / `etl_fim`). |
 
 ## Nao concedido (intencional)
+
 - Sem `s3:*` / `*:*`.
 - Sem `s3:PutObject`/`s3:DeleteObject` em `raw/*` (o ETL nao altera a zona raw).
 - Sem acesso a `controle/`, `refined/` ou `athena-results/`.
@@ -22,6 +23,9 @@ Valores aplicados: `<BUCKET>` = `horizonte-tech-sep26-780601578270`, `<REGIAO>` 
 - Sem `iam:*`, `glue:*`, `athena:*`, `bedrock:*`.
 
 ## Separacao de funcoes (menor privilegio)
+
 - `desafio-ingestao-role` (`infra/policy-lambda-ingestao.json`): apenas marcador de idempotencia em `controle/*` + logs da ingestao. Nao acessa `raw/*` nem `trusted/*`.
+
 - `desafio-etl-role` (esta policy): leitura de `raw/*` e escrita/limpeza de `trusted/*` + logs do ETL. Nao acessa `controle/*`.
+
 - Essa separacao evita que a Lambda de ingestao ganhe permissao de escrita em `trusted/` e que a Lambda de ETL ganhe acesso a `controle/`.

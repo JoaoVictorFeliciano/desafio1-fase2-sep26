@@ -28,7 +28,37 @@
 ```
 - Perfil/Role IAM criada: `desafio-ingestao-role` (entidade confiavel: servico AWS Lambda; politica anexada: `desafio-ingestao-policy`).
 
-- Justificativa por permissao: ver infra/policy-lambda-ingestao.justificativa.md
+- Justificativa por permissao:
+
+Role assumida pela Lambda de ingestao (evento S3 -> Lambda). A funcao usa apenas os metadados do evento S3 (`bucket`, `key`, `size`, `eTag`, `eventTime`) e grava/verifica um marcador de idempotencia em `controle/` com `head_object` e `put_object`.
+
+Valores aplicados nesta execucao: `<BUCKET>` = `horizonte-tech-sep26-780601578270`, `<REGIAO>` = `us-east-1`, `<ID_CONTA>` = `780601578270`, `<NOME_DA_FUNCAO>` = `desafio-ingestao`.
+
+| Permissao | Recurso | Por que e necessaria |
+|---|---|---|
+| `s3:GetObject` | `arn:aws:s3:::<BUCKET>/controle/*` | `s3:HeadObject` no marcador de idempotencia exige permissao `s3:GetObject`. Verifica se o objeto ja foi processado antes de agir. |
+| `s3:PutObject` | `arn:aws:s3:::<BUCKET>/controle/*` | Grava o marcador `controle/<key>__<etag>.json` para que reenvio do mesmo objeto nao duplique o processamento. |
+| `logs:CreateLogGroup` | log-group da funcao | Criar o grupo de log na primeira execucao (pode ser omitido se o grupo ja existir). |
+| `logs:CreateLogStream` | log-group da funcao | Criar stream por execucao. |
+| `logs:PutLogEvents` | log-group da funcao | Registrar nome, tamanho, data/hora e resultado (`arquivo_processado` / `arquivo_ja_processado`). |
+
+- Nao concedido:
+
+- Sem `s3:*` / `*:*`.
+- Sem `s3:GetObject` em `raw/*` (a Lambda nao abre o objeto; le somente o evento).
+- Sem `s3:ListBucket` (a checagem e feita por `head_object`, nao por listagem).
+- Sem acesso a `trusted/`, `refined/` ou `athena-results/`.
+- Sem `s3:DeleteObject`, `iam:*`, `bedrock:*`.
+
+- Correcao aplicada:
+
+A versao anterior reunia `s3:PutObject`, `s3:GetObject` e `s3:ListBucket` no mesmo Statement com `Condition: StringLike s3:prefix = controle/*`. O condition key `s3:prefix` so esta presente em chamadas de listagem (`ListBucket`); em `PutObject`/`HeadObject` ele nao existe e a condicao avalia como falso, o que **negaria a gravacao e a leitura do marcador** e quebraria a idempotencia. Como a Lambda nao lista objetos, `s3:ListBucket` e a condicao foram removidos: a restricao agora e feita pelo proprio ARN do recurso (`.../controle/*`).
+
+- Permissoes reduzidas/removidas durante o desafio:
+
+- Removida `s3:GetObject` em `raw/*`: a funcao so precisa dos metadados do evento, nao do conteudo do arquivo.
+- Removida `s3:ListBucket` (e a condicao `s3:prefix` associada): substituida por `head_object` no marcador especifico.
+- Efeito: menos permissoes, policy mais simples e sem falha de `AccessDenied` no marcador; o teste de acesso negado passa a ter alvos claros (ex.: `s3:PutObject` em `trusted/*` ou `s3:GetObject` em `raw/*`).
 
 - Teste de acesso negado (IAM > Simulador de politicas, modo Entidade principal):
   - Principal/role: `desafio-ingestao-role`
@@ -39,6 +69,7 @@
 # Parte 1 - Ingestão por evento:
 
 - Funcao Lambda: `desafio-ingestao` (Python 3.13, arm64, manipulador `lambda_ingestao.handler`, perfil de execucao `desafio-ingestao-role`, codigo em `src/lambda_ingestao.py`).
+
 - Configuracao do evento S3 -> Lambda: bucket `horizonte-tech-sep26-780601578270`, notificacao `raw-object-created`, prefixo `raw/`, evento `s3:ObjectCreated:*` (Todos os eventos de criacao de objeto), destino Lambda `desafio-ingestao`.
 - Objetos enviados em `raw/`: **14** (`metadados.csv`, `perguntas_gabarito.csv` e 12 `.md` em `corpus/`).
 
@@ -57,22 +88,25 @@
   - 2a execucao (mesmo objeto reenviado, `Última modificação` atualizada no S3):
   - `[INFO] 2026-12-23T20:56:26.886Z 565d3d44-e9d6-4a50-a063-585297ca84d6 arquivo_ja_processado bucket=horizonte-tech-sep26-780601578270 key=raw/metadados.csv size=1402 event_time=2026-12-23T20:56:25.587Z marker=controle/raw__metadados.csv__781eb59c9ab2d8d974ed6f71365f1b84.json`
   - Mesmo marcador (`...781eb59c9ab2d8d974ed6f71365f1b84.json`), sem novo `put_object` e sem duplicacao.
-  - Nota de operacao: o CloudWatch "Ver logs no CloudWatch" abria um fluxo antigo; a linha acima foi localizada com **Pesquisar todos os fluxos** + filtro `arquivo_ja_processado` (últimas 24 h).
-
-
+  
 
 ## Parte 2 - Catalogo e consultas
 
 - Crawler: `horizonte-trusted-crawler` (AWS Glue; Include path `s3://horizonte-tech-sep26-780601578270/trusted/`; role `AWSGlueServiceRole-horizonte-trusted`; database `horizonte-trusted`; frequencia On demand; executado uma unica vez, status Succeeded; 2 tabelas criadas).
-- Resultados do Athena: `s3://horizonte-tech-sep26-780601578270/athena-results/` (workgroup `primary`, Athena engine version 3).
+
+- Resultados do Athena: `s3://horizonte-tech-sep26-780601578270/athena-results/`.
+
 - Tabelas (nome/esquema/local, conferidos no Glue Data Catalog):
   - `"horizonte-trusted".documentos` (doc_id string, titulo string, area_responsavel string, vigencia_inicio string, versao string, status string, arquivo string) — 12 linhas; Parquet/Snappy em `s3://horizonte-tech-sep26-780601578270/trusted/documentos/` (`documentos.parquet`, 5.386 bytes).
   - `"horizonte-trusted".chunks` (doc_id string, secao string, texto string) + Partition key `status` (string, `Partition (0)`) — 46 linhas (43 `vigente`, 3 `revogada`); Parquet/Snappy em `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=vigente/` (7.612 bytes) e `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=revogada/` (3.208 bytes).
+  
   - Origem dos Parquet (ETL na nuvem): gerados por `src/etl_raw_to_trusted.py` a partir de `metadados.csv` + `corpus/*.md` lidos de `s3://horizonte-tech-sep26-780601578270/raw/` e gravados em `trusted/` no S3 pela Lambda `desafio-etl-trusted` (handler `etl_raw_to_trusted.handler`, role `desafio-etl-role`, policy `desafio-etl-trusted-policy`, layer `AWSSDKPandas-Python312`, 512 MB, 120 s, variaveis `BUCKET_NAME/RAW_PREFIX/TRUSTED_PREFIX`). O `status` de `chunks` vem de `metadados.csv` e fica no caminho particionado `status=<valor>/`, nao dentro do arquivo Parquet.
+
 - Execucao do ETL (Lambda, console > Test, evento `{}` / `test_etl`, 2026-12-25T23:38:28Z, RequestId `b964f9f3-510d-44a3-86bc-d88a5a3b00a2`, Succeeded):
   - Retorno: `status=ok`, `documentos=12`, `chunks=46`, `chunks_vigente=43`, `chunks_revogada=3`.
   - Objetos gravados: `s3://horizonte-tech-sep26-780601578270/trusted/documentos/documentos.parquet`, `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=revogada/7d443c6aff3548a19420b442f92dca7e-0.parquet`, `s3://horizonte-tech-sep26-780601578270/trusted/chunks/status=vigente/7d443c6aff3548a19420b442f92dca7e-0.parquet`.
   - Log (CloudWatch `/aws/lambda/desafio-etl-trusted`): `etl_inicio bucket=horizonte-tech-sep26-780601578270 raw_prefix=raw/ trusted_prefix=trusted/` ... `etl_fim {"status": "ok", "documentos": 12, "chunks": 46, "chunks_vigente": 43, "chunks_revogada": 3, ...}`.
+
 - Consultas (texto + resultado + dados varridos medidos no console Athena; arquivo `sql/consultas.sql`):
 
 Q1 (JOIN `chunks` x `documentos`, chunks vigentes):
@@ -153,6 +187,7 @@ WHERE status = 'vigente';
 Resultado: 43 linhas. Dados varridos: **7,26 KB** (43 linhas de entrada; 43 linhas e 7,26 KB de saida).
 
 - Comparacao Q3a x Q3b: **7,68 KB / 46 linhas** sem filtro contra **7,26 KB / 43 linhas** com `status='vigente'` — **0,42 KB e 3 linhas a menos (5,5% menos dados varridos)**, pois o Athena poda a particao `status=revogada/` (3 chunks da POL-004) antes de ler os arquivos.
+
 - Justificativa da particao por status: o padrao de consulta do assistente (Parte 4) filtra `status='vigente'` (POL-004 revogada fica fora do ranking); particionar `chunks` por `status` permite podar `status=revogada/` nessas consultas, mantendo os chunks revogados disponiveis na `trusted` para rastreio. A diferenca absoluta e pequena porque o corpus tem apenas 46 chunks (~16 KB em 3 arquivos Parquet) e o Athena cobra minimo de 10 MB por consulta; o ganho cresce conforme o volume de documentos aumenta.
 - Nota de operacao: o database criado no console ficou `horizonte-trusted` (com hifen); no Athena engine version 3 o nome exige aspas duplas (`"horizonte-trusted"`), enquanto crases geram `Queries of this type are not supported`.
 
@@ -191,7 +226,7 @@ Resultado: 43 linhas. Dados varridos: **7,26 KB** (43 linhas de entrada; 43 linh
 
 - Modelo Bedrock: **Claude Haiku 4.5** — ID do catalogo `anthropic.claude-haiku-4-5-20251001-v1:0`, invocado via perfil de inferencia US `us.anthropic.claude-haiku-4-5-20251001-v1:0` (obrigatorio no `bedrock-runtime` em `us-east-1`), region `us-east-1`. Precos on-demand: US$ 1,10/1M tokens de entrada e US$ 5,50/1M tokens de saida.
   - O Claude Haiku 5.5 (`anthropic.claude-haiku-5-5`) foi testado primeiro e retornou `AccessDeniedException: anthropic.claude-haiku-5-5 is not available for this account`; o 4.5 esta liberado na conta (confirmado apos envio unico do formulario Anthropic de caso de uso via `aws bedrock put-use-case-for-model-access`).
-  - Execucao: CloudShell (sessao autenticada da conta do programa, sem chaves de acesso permanentes), com `BUCKET_NAME`, `RAW_PREFIX=raw/` e `AWS_REGION=us-east-1`; stdout em `saida_gerada.txt` (5 campos por pergunta) e `METRICA ...` em `metricas.txt` (stderr).
+  - Execucao: CloudShell (sessao autenticada da conta do programa, sem chaves de acesso permanentes), com `BUCKET_NAME`, `RAW_PREFIX=raw/` e `AWS_REGION=us-east-1`; stdout em `saida_gerada.txt` (5 campos por pergunta) e em `metricas.txt` (stderr).
 
 - Saida P01-P10 versão extrativa:
 
@@ -391,7 +426,7 @@ STATUS: nao_encontrado
     - **AWS Glue** (`horizonte-trusted-crawler`): 1 execucao *On demand*, 1 DPU; rodou em segundos, mas a AWS cobra **minimo de 10 min** (`0,1667 DPU-h`). O campo `Duration for each crawler †` (em `hr`) **nao aceitou o decimal `0,17`/`0,1667`**, e `1 hr` seria 60 min (6x o faturado), entao o valor foi calculado manualmente: `0,1667 x US$ 0,44/DPU-h ~` **US$ 0,0733/mes**.
     - **Amazon Bedrock** (`us.anthropic.claude-haiku-4-5-20251001-v1:0`): o painel so oferece taxas recorrentes (`requests/minute x hours/day`, multiplicadas por 30 dias), sem campo para 9 chamadas pontuais; **custo medido** em `metricas.txt`: `1320 in x US$ 1,10/1M + 300 out x US$ 5,50/1M =` **US$ 0,003102/mes**.
 
-  - **Total estimado: ~ US$ 0,0777/mes** (US$ 0,0012 do calculator + US$ 0,0733 Glue + US$ 0,003102 Bedrock), sem recursos *always-on*, abaixo do teto de US$ 5/Fellow (PDF) e US$ 10 (`src/acesso.txt`).
+  - **Total estimado: ~ US$ 0,0777/mes** (US$ 0,0012 do calculator + US$ 0,0733 Glue + US$ 0,003102 Bedrock), sem recursos *always-on*. 
 
 - Localizacao dos logs (conferida no console AWS, regiao `us-east-1`, conta `780601578270`):
 
